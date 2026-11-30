@@ -271,9 +271,9 @@ func flopsCloneRepo() (string, error) {
 		return "", fmt.Errorf("git is not installed — please install git and try again")
 	}
 
-	home, err := os.UserHomeDir()
+	home, err := config.HomeDir()
 	if err != nil {
-		return "", fmt.Errorf("resolving home directory: %w", err)
+		return "", err
 	}
 	destDir := filepath.Join(home, ".oakestra", "addon-FLOps")
 

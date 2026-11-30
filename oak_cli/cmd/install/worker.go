@@ -2,51 +2,22 @@ package install
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"strings"
-	"syscall"
 
 	"github.com/charmbracelet/huh"
 	"github.com/oakestra/oak-go-cli/internal/cliout"
+	"github.com/oakestra/oak-go-cli/internal/config"
 	"github.com/oakestra/oak-go-cli/internal/elevate"
-	"github.com/oakestra/oak-go-cli/internal/enact"
 )
 
 func DoInstallWorker(ctx context.Context, version string, autoConfirm bool) error {
 	if !elevate.HasRootPrivileges() {
-		elevationCmd, err := elevate.CurrentCommandWithRootElevation()
-		if err != nil {
-			return err
-		}
-
-		plan := &enact.Plan{
-			Info: "This command requires root privileges",
-			Goal: "re-execute it with root privileges",
-			Steps: []enact.Step{
-				enact.FuncStep{
-					Name: fmt.Sprintf("Execute %q",
-						strings.Join(elevationCmd.Args, " ")),
-					Fn: func() error {
-						return syscall.Exec(elevationCmd.Path, elevationCmd.Args, os.Environ())
-					},
-				},
-			},
-		}
-
-		reExecuted, err := plan.Execute(autoConfirm)
-		if err != nil {
-			return err
-		}
-		if !reExecuted {
-			return fmt.Errorf("root privileges required. Please run with sudo or as root")
-		}
-
-		// unreachable
-		return nil
+		return installWorkerWithSudo(version, autoConfirm)
 	}
 
 	if err := checkPrerequisites(); err != nil {
+		return err
+	}
+	if _, err := config.HomeDir(); err != nil {
 		return err
 	}
 
@@ -88,6 +59,18 @@ func DoInstallWorker(ctx context.Context, version string, autoConfirm bool) erro
 	// completion hint
 	cliout.Infof("%s Use %s to manage the worker node.", cliout.Green("✓ Worker node installed."), cliout.Bold("oak worker"))
 	return nil
+}
+
+func installWorkerWithSudo(version string, autoConfirm bool) error {
+	// Run only the worker step when called from "oak install full".
+	args := []string{"install", "worker"}
+	if autoConfirm {
+		args = append(args, "--yes")
+	}
+	if version != "" {
+		args = append(args, "--", version)
+	}
+	return elevate.ReexecWithSudo(autoConfirm, args...)
 }
 
 func startWorker(autoConfirm bool) error {

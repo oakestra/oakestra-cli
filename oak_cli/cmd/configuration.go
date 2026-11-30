@@ -127,11 +127,15 @@ var configShowCmd = &cobra.Command{
 	Aliases: []string{"s", "show-config"},
 	Short:   "Show the current configuration",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if _, err := os.Stat(config.Path()); os.IsNotExist(err) {
+		path, err := config.Path()
+		if err != nil {
+			return err
+		}
+		if _, err := os.Stat(path); os.IsNotExist(err) {
 			fmt.Println("No config file found. Use 'oak config set <key> <value>' to configure.")
 			return nil
 		}
-		cfg, err := config.Load()
+		cfg, err := config.LoadFromPath(path)
 		if err != nil {
 			return err
 		}
@@ -159,7 +163,7 @@ var configShowCmd = &cobra.Command{
 			return err
 		}
 		fmt.Println(string(data))
-		fmt.Printf("\n%s %s\n", dim("Config file:"), config.Path())
+		fmt.Printf("\n%s %s\n", dim("Config file:"), path)
 		return nil
 	},
 }
@@ -236,7 +240,10 @@ func runConfigClaude() error {
 	fmt.Printf("%s Claude CLI is installed.\n", green("✓"))
 
 	// Step 2: check whether the skill is already present.
-	skillPath := claudeSkillPath()
+	skillPath, err := claudeSkillPath()
+	if err != nil {
+		return err
+	}
 	if fileExists(skillPath) {
 		fmt.Printf("%s Oakestra troubleshooting skill is already installed.\n", green("✓"))
 		fmt.Printf("  %s\n", dim(skillPath))
@@ -269,9 +276,12 @@ func isClaudeInstalled() bool {
 }
 
 // claudeSkillPath returns where the Oakestra troubleshoot skill should live.
-func claudeSkillPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude", "commands", "troubleshoot-oakestra.md")
+func claudeSkillPath() (string, error) {
+	home, err := config.HomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude", "commands", "troubleshoot-oakestra.md"), nil
 }
 
 // installClaudeSkill downloads the skill from url and writes it to destPath.

@@ -295,7 +295,10 @@ func resolveSLAPath(flagPath, posArg string) (string, error) {
 		}
 
 		// 2b. ~/oak_cli/SLAs/
-		slaDir := config.SLAFolder()
+		slaDir, err := config.SLAFolder()
+		if err != nil {
+			return "", err
+		}
 		path := filepath.Join(slaDir, name)
 		if fileExists(path) {
 			return path, nil
@@ -310,7 +313,10 @@ func resolveSLAPath(flagPath, posArg string) (string, error) {
 
 // pickSLAInteractively lists JSON files in ~/oak_cli/SLAs/ and prompts the user.
 func pickSLAInteractively() (string, error) {
-	slaDir := config.SLAFolder()
+	slaDir, err := config.SLAFolder()
+	if err != nil {
+		return "", err
+	}
 	entries, err := os.ReadDir(slaDir)
 	if err != nil {
 		return "", fmt.Errorf("cannot read SLA directory %s: %w", slaDir, err)

@@ -156,7 +156,10 @@ func doctorCompose(component string) error {
 // findDoctorComposeYML returns the compose file path for a component,
 // falling back to ~/.oakestra/1-DOC.yaml if the canonical path is absent.
 func findDoctorComposeYML(component string) (string, error) {
-	home, _ := os.UserHomeDir()
+	home, err := config.HomeDir()
+	if err != nil {
+		return "", err
+	}
 	var primary string
 	switch component {
 	case "root":
@@ -346,7 +349,10 @@ func runAITroubleshoot(component string) error {
 	}
 
 	// Verify the skill is installed.
-	skillPath := claudeSkillPath()
+	skillPath, err := claudeSkillPath()
+	if err != nil {
+		return err
+	}
 	if !fileExists(skillPath) {
 		fmt.Printf("%s Oakestra troubleshooting skill is not installed.\n", yellow("!"))
 		fmt.Printf("Run %s to install it.\n", bold("oak config claude"))

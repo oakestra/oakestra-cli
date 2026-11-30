@@ -19,7 +19,11 @@ import (
 )
 
 func configureWorker(ctx context.Context) error {
-	client, err := api.New()
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	client, err := api.NewFromConfig(cfg)
 	if err != nil {
 		return err
 	}
@@ -33,20 +37,10 @@ func configureWorker(ctx context.Context) error {
 		return fmt.Errorf("no active clusters found")
 	}
 
-	if err := configureWorkerCluster(clusters); err != nil {
-		return err
-	}
-
-	return nil
+	return configureWorkerCluster(clusters, cfg.SystemManagerIP)
 }
 
-// `sudo NodeEngine config cluster <IP>` for the selected one.
-func configureWorkerCluster(clusters []oakestra.Cluster) error {
-	var rootIP string
-	if cfg, err := config.Load(); err == nil {
-		rootIP = cfg.SystemManagerIP
-	}
-
+func configureWorkerCluster(clusters []oakestra.Cluster, rootIP string) error {
 	cliout.Infof("Probing cluster reachability...")
 	clusterProbes := probeAllClusters(clusters, rootIP)
 	selectedClusterProbe, err := selectCluster(clusterProbes)
