@@ -51,6 +51,25 @@ func (v StringOrNumber) String() string {
 	return v.s
 }
 
+// FlexInt decodes a JSON number that the Oakestra API may encode either as
+// an integer (4) or as a float (22528.0), depending on how the value was
+// aggregated server-side. Fractional values are truncated. null decodes to 0.
+type FlexInt int
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (v *FlexInt) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || string(data) == "null" {
+		*v = 0
+		return nil
+	}
+	var f float64
+	if err := json.Unmarshal(data, &f); err != nil {
+		return fmt.Errorf("FlexInt: cannot decode %s as a number", data)
+	}
+	*v = FlexInt(f)
+	return nil
+}
+
 // Cluster represents a cluster returned by the /api/clusters/ endpoint.
 type Cluster struct {
 	ClusterID       string         `json:"_id"`
@@ -59,16 +78,16 @@ type Cluster struct {
 	ClusterIP       string         `json:"ip"`
 	Port            StringOrNumber `json:"port"`
 	Active          bool           `json:"active"`
-	ActiveNodes     int            `json:"active_nodes"`
+	ActiveNodes     FlexInt        `json:"active_nodes"`
 	ClusterLocation string         `json:"cluster_location"`
 
 	// Resource totals.
-	TotalCPUCores int `json:"total_cpu_cores"`
-	TotalGPUCores int `json:"total_gpu_cores"`
-	VCPUs         int `json:"vcpus"`
-	VGPUs         int `json:"vgpus"`
-	MemoryInMB    int `json:"memory_in_mb"`
-	VRAM          int `json:"vram"`
+	TotalCPUCores FlexInt `json:"total_cpu_cores"`
+	TotalGPUCores FlexInt `json:"total_gpu_cores"`
+	VCPUs         FlexInt `json:"vcpus"`
+	VGPUs         FlexInt `json:"vgpus"`
+	MemoryInMB    FlexInt `json:"memory_in_mb"`
+	VRAM          FlexInt `json:"vram"`
 
 	// Current utilisation.
 	CPUPercent    float64 `json:"cpu_percent"`
