@@ -97,3 +97,14 @@ func TestClustersService_FindByNameOrID_MultipleMatches(t *testing.T) {
 		t.Fatalf("Matches = %+v, want 2 entries", multi.Matches)
 	}
 }
+
+func TestClusterDecodesFloatResourceTotals(t *testing.T) {
+	body := `{"_id":"c1","active_nodes":2.0,"vcpus":8,"memory_in_mb":32768.0,"vram":22528.0,"vgpus":null}`
+	var c Cluster
+	if err := json.Unmarshal([]byte(body), &c); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if c.VRAM != 22528 || c.MemoryInMB != 32768 || c.VCPUs != 8 || c.ActiveNodes != 2 || c.VGPUs != 0 {
+		t.Fatalf("unexpected values: %+v", c)
+	}
+}
