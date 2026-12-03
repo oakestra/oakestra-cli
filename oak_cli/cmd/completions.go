@@ -129,7 +129,10 @@ func completeScale(cmd *cobra.Command, args []string, toComplete string) ([]stri
 // completeSLAFiles returns SLA file names (without .json) from ~/oak_cli/SLAs/,
 // and also enables file-completion so local .json files in the CWD are offered too.
 func completeSLAFiles(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-	slaDir := config.SLAFolder()
+	slaDir, err := config.SLAFolder()
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveDefault
+	}
 	entries, err := os.ReadDir(slaDir)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveDefault

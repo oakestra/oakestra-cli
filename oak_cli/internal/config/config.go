@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/oakestra/oak-go-cli/internal/cmd"
 )
 
 // Config holds all configurable settings for oak-go-cli.
@@ -52,25 +56,81 @@ func (c *Config) GetPassword() string {
 
 const DefaultSystemManagerIP = "0.0.0.0"
 
+var cachedHomeDir = sync.OnceValues(func() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolving home directory: %w", err)
+	}
+
+	sudoUser := os.Getenv("SUDO_USER")
+	if home != "/root" || sudoUser == "" || sudoUser == "root" {
+		return home, nil
+	}
+	if sudoUser == "." || sudoUser == ".." || filepath.Base(sudoUser) != sudoUser {
+		return "", fmt.Errorf("invalid SUDO_USER %q", sudoUser)
+	}
+
+	output, err := cmd.RunCaptured("getent", "--", "passwd", sudoUser)
+	if err == nil {
+		fields := strings.Split(strings.TrimSuffix(string(output), "\n"), ":")
+		if len(fields) >= 6 && fields[0] == sudoUser && filepath.IsAbs(fields[5]) {
+			return fields[5], nil
+		}
+		err = fmt.Errorf("getent returned an invalid passwd entry")
+	}
+
+	fallback := filepath.Join("/home", sudoUser)
+	info, statErr := os.Stat(fallback)
+	if statErr != nil || !info.IsDir() {
+		return "", fmt.Errorf("cannot find home directory for %q: %w. Could not use %q as fallback", sudoUser, err, fallback)
+	}
+	return fallback, nil
+})
+
+// HomeDir resolves the CLI user's home once, using the invoking user under sudo.
+func HomeDir() (string, error) {
+	return cachedHomeDir()
+}
+
 // Dir returns the oak_cli user folder (~/oak_cli).
-func Dir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "oak_cli")
+func Dir() (string, error) {
+	home, err := HomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "oak_cli"), nil
 }
 
 // Path returns the path to the JSON config file.
-func Path() string {
-	return filepath.Join(Dir(), ".oak_go_cli_config.json")
+func Path() (string, error) {
+	dir, err := Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, ".oak_go_cli_config.json"), nil
 }
 
 // SLAFolder returns the path to the SLA folder inside the user dir.
-func SLAFolder() string {
-	return filepath.Join(Dir(), "SLAs")
+func SLAFolder() (string, error) {
+	dir, err := Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "SLAs"), nil
 }
 
 // Load reads the config file. Returns an empty Config on first run.
 func Load() (*Config, error) {
-	data, err := os.ReadFile(Path())
+	path, err := Path()
+	if err != nil {
+		return nil, err
+	}
+	return LoadFromPath(path)
+}
+
+// LoadFromPath reads a resolved config path. Returns an empty Config on first run.
+func LoadFromPath(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return &Config{}, nil
@@ -86,19 +146,31 @@ func Load() (*Config, error) {
 
 // Save writes the config to disk, creating the directory if needed.
 func Save(cfg *Config) error {
-	if err := os.MkdirAll(Dir(), 0o755); err != nil {
+	path, err := Path()
+	if err != nil {
+		return err
+	}
+	return save(path, cfg)
+}
+
+func save(path string, cfg *Config) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("creating config dir: %w", err)
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(Path(), data, 0o644)
+	return os.WriteFile(path, data, 0o644)
 }
 
 // Set updates a single key by name and saves the config.
 func Set(key, value string) error {
-	cfg, err := Load()
+	path, err := Path()
+	if err != nil {
+		return err
+	}
+	cfg, err := LoadFromPath(path)
 	if err != nil {
 		return err
 	}
@@ -124,18 +196,22 @@ func Set(key, value string) error {
 			"unknown config key %q.\nValid keys: system_manager_ip, root_orchestrator_address, cluster_manager_ip, cluster_name, cluster_location, main_oak_repo_path, troubleshoot_skill_url, flops_repo_path\n"+
 				"For login credentials use: oak config credentials <username> [password]", key)
 	}
-	return Save(cfg)
+	return save(path, cfg)
 }
 
 // SetCredentials stores login credentials.
 func SetCredentials(username, password string) error {
-	cfg, err := Load()
+	path, err := Path()
+	if err != nil {
+		return err
+	}
+	cfg, err := LoadFromPath(path)
 	if err != nil {
 		return err
 	}
 	cfg.Username = username
 	cfg.Password = password
-	return Save(cfg)
+	return save(path, cfg)
 }
 
 // URL returns the full base URL of the system manager for this config.

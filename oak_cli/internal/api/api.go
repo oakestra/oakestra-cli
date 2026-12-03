@@ -20,6 +20,11 @@ func New() (*oakestra.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return NewFromConfig(cfg)
+}
+
+// NewFromConfig builds a client using the supplied CLI config.
+func NewFromConfig(cfg *config.Config) (*oakestra.Client, error) {
 	return oakestra.NewClient(
 		oakestra.WithBaseURL(cfg.URL()),
 		oakestra.WithBasicLogin(cfg.GetUsername(), cfg.GetPassword()),
