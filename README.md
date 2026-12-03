@@ -152,6 +152,13 @@ The CLI and the library share one version, kept in [`version.txt`](version.txt) 
 Bump `version.txt` on `develop` before merging to `master`: a version that is already
 released is never re-tagged, so the merge would not produce a release.
 
+To install a specific release of the CLI, such as an alpha, set `CLI_VERSION`
+(`$env:CLI_VERSION` on Windows) before running the install script:
+
+```sh
+curl -sfL oakestra.io/oak.sh | CLI_VERSION=alpha-vX.Y.Z bash
+```
+
 To try the library from `develop`, use `go get github.com/oakestra/oakestra-cli/oakestra-go@develop`.
 
 ---

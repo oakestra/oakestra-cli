@@ -33,8 +33,10 @@ case "$ARCH" in
   *) fail "Unsupported architecture: $ARCH" ;;
 esac
 
-# Get the latest release tag from the GitHub API.
-#check if LATEST_TAG is already set (for testing purposes), otherwise fetch it
+# Install the release named by CLI_VERSION (e.g. v0.6.3 or alpha-v0.6.3) if
+# set, otherwise the latest stable release. LATEST_TAG is the older name for
+# the same override and still works.
+LATEST_TAG="${CLI_VERSION:-$LATEST_TAG}"
 if [ -z "$LATEST_TAG" ]; then
     LATEST_TAG=$(curl -s "https://api.github.com/repos/$REPO/releases/latest" | grep '"tag_name":' | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
     if [ -z "$LATEST_TAG" ]; then

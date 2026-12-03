@@ -14,10 +14,14 @@ $Arch = switch ($env:PROCESSOR_ARCHITECTURE) {
     default  { Write-Error "Unsupported architecture: $env:PROCESSOR_ARCHITECTURE"; exit 1 }
 }
 
-# Fetch the latest release tag.
-$ApiUrl    = "https://api.github.com/repos/$Repo/releases/latest"
-$Release   = Invoke-RestMethod -Uri $ApiUrl -Headers @{ 'User-Agent' = 'oak-installer' }
-$LatestTag = $Release.tag_name
+# Install the release named by $env:CLI_VERSION (e.g. v0.6.3 or alpha-v0.6.3)
+# if set, otherwise the latest stable release.
+$LatestTag = $env:CLI_VERSION
+if (-not $LatestTag) {
+    $ApiUrl    = "https://api.github.com/repos/$Repo/releases/latest"
+    $Release   = Invoke-RestMethod -Uri $ApiUrl -Headers @{ 'User-Agent' = 'oak-installer' }
+    $LatestTag = $Release.tag_name
+}
 if (-not $LatestTag) {
     Write-Error "Could not determine the latest release version."
     exit 1
