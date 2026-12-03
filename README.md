@@ -140,6 +140,22 @@ go test ./oak_cli/... ./oakestra-go/...
 
 ---
 
+## Releases
+
+The CLI and the library share one version, kept in [`version.txt`](version.txt) (`vX.Y.Z`).
+
+| When | Tags | Result |
+| --- | --- | --- |
+| Push to `develop` | `alpha-vX.Y.Z` (moved to the new commit) | Pre-release with the `oak` binaries |
+| Push to `master` | `vX.Y.Z` and `oakestra-go/vX.Y.Z` | Latest release with the `oak` binaries, and the library version for `go get` |
+
+Bump `version.txt` on `develop` before merging to `master`: a version that is already
+released is never re-tagged, so the merge would not produce a release.
+
+To try the library from `develop`, use `go get github.com/oakestra/oakestra-cli/oakestra-go@develop`.
+
+---
+
 ## References
 
 - [Oakestra](https://github.com/oakestra/oakestra)

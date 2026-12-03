@@ -1,0 +1,68 @@
+name: Create release tags
+
+# Every push to master (i.e. a develop -> master merge) tags the commit with
+# the version in version.txt and publishes it as the latest release:
+#   <version>              CLI binaries, attached to the GitHub release
+#   oakestra-go/<version>  the Go library (Go wants the module's directory as
+#                          tag prefix), so `go get .../oakestra-go@<version>` works
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: write
+
+jobs:
+  create_tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      release: ${{ steps.tag.outputs.release }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create tags
+        id: tag
+        run: |
+          version=$(tr -d '[:space:]' < version.txt)
+          if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=version.txt::'$version' is not a vX.Y.Z version"
+            exit 1
+          fi
+          echo "tag=$version" >> "$GITHUB_OUTPUT"
+
+          # Release tags never move: the Go module proxy caches a version
+          # forever, so a moved oakestra-go tag breaks checksums for users.
+          existing=$(git ls-remote --tags origin "refs/tags/$version" | cut -f1)
+          if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+            echo "::warning file=version.txt::$version is already released from another commit. Bump version.txt to release this one."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          for tag in "$version" "oakestra-go/$version"; do
+            if [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+              git tag "$tag"
+              git push origin "$tag"
+            fi
+          done
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+      - name: Announce the library version to the Go module proxy
+        if: steps.tag.outputs.release == 'true'
+        continue-on-error: true
+        run: |
+          curl -fsS --retry 3 --retry-delay 10 \
+            "https://proxy.golang.org/github.com/oakestra/oakestra-cli/oakestra-go/@v/${{ steps.tag.outputs.tag }}.info"
+
+  # Called directly: a tag pushed with GITHUB_TOKEN doesn't trigger the
+  # tag-push event of cli_go_artifacts.yml.
+  artifacts:
+    needs: create_tag
+    if: needs.create_tag.outputs.release == 'true'
+    uses: ./.github/workflows/cli_go_artifacts.yml
+    with:
+      tag: ${{ needs.create_tag.outputs.tag }}

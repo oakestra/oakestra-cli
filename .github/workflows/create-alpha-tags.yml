@@ -1,0 +1,41 @@
+name: Create alpha tags
+
+# Every push to develop moves alpha-<version.txt> to the new commit and
+# refreshes the matching pre-release with freshly built CLI binaries.
+
+on:
+  push:
+    branches:
+      - develop
+
+permissions:
+  contents: write
+
+jobs:
+  create_tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create tag
+        id: tag
+        run: |
+          version=$(tr -d '[:space:]' < version.txt)
+          if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=version.txt::'$version' is not a vX.Y.Z version"
+            exit 1
+          fi
+          git tag -f "alpha-$version"
+          git push origin "alpha-$version" --force
+          echo "tag=alpha-$version" >> "$GITHUB_OUTPUT"
+
+  # Called directly: a tag pushed with GITHUB_TOKEN doesn't trigger the
+  # tag-push event of cli_go_artifacts.yml.
+  artifacts:
+    needs: create_tag
+    uses: ./.github/workflows/cli_go_artifacts.yml
+    with:
+      tag: ${{ needs.create_tag.outputs.tag }}

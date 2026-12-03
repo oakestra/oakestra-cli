@@ -1,17 +1,31 @@
 name: Go CLI artifacts
 
+# Builds the oak binaries for a tag and publishes them as a GitHub release:
+# a pre-release for alpha-vX.Y.Z, the latest release for vX.Y.Z.
+# Normally called by create-alpha-tags.yml / create-release-tags.yml; pushing
+# one of these tags by hand works too.
+
 on:
   push:
     tags:
       - 'v*.*.*'
       - 'alpha-v*.*.*'
-      
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing tag to build and release
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     strategy:
       matrix:
         include:
@@ -30,6 +44,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -42,7 +58,7 @@ jobs:
           if [ "${{ matrix.goos }}" = "windows" ]; then EXT=".exe"; fi
           cd oak_cli
           GOOS=${{ matrix.goos }} GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build \
-            -ldflags="-X 'github.com/oakestra/oak-go-cli/cmd.Version=${{ github.ref_name }}'" \
+            -ldflags="-X 'github.com/oakestra/oak-go-cli/cmd.Version=${TAG}'" \
             -o ../oak${EXT} .
 
       - name: Package (Unix)
@@ -63,22 +79,62 @@ jobs:
           cp -r oak_cli/SLAs artifact/
           cd artifact && zip -r ../oak_cli_windows_${{ matrix.arch }}.zip .
 
-      - name: Release (Unix)
-        if: startsWith(github.ref, 'refs/tags/') && matrix.goos != 'windows'
-        uses: softprops/action-gh-release@v2
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          append_body: true
-          prerelease: ${{ startsWith(github.ref_name, 'alpha-') }}
-          files: oak_cli_${{ matrix.goos }}_${{ matrix.arch }}.tar.gz
+          name: oak_cli_${{ matrix.goos }}_${{ matrix.arch }}
+          path: |
+            oak_cli_*.tar.gz
+            oak_cli_*.zip
+          if-no-files-found: error
 
-      - name: Release (Windows)
-        if: startsWith(github.ref, 'refs/tags/') && matrix.goos == 'windows'
-        uses: softprops/action-gh-release@v2
+  # One job publishes everything, so the release notes are written once
+  # instead of once per matrix entry.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    # Alpha tags move on every develop push, so runs for one tag can overlap.
+    concurrency:
+      group: oak-cli-release-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
         with:
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          append_body: true
-          prerelease: ${{ startsWith(github.ref_name, 'alpha-') }}
-          files: oak_cli_windows_${{ matrix.arch }}.zip
+          pattern: oak_cli_*
+          merge-multiple: true
+
+      - name: Publish release
+        run: |
+          # Changelog since the last stable release.
+          previous=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          notes_args=(-f tag_name="$TAG")
+          if [ -n "$previous" ] && [ "$previous" != "$TAG" ]; then
+            notes_args+=(-f previous_tag_name="$previous")
+          fi
+          gh api "repos/$GH_REPO/releases/generate-notes" "${notes_args[@]}" --jq .body > notes.md
+
+          module=github.com/oakestra/oakestra-cli/oakestra-go
+          if [[ "$TAG" == alpha-* ]]; then
+            kind=(--prerelease)
+            lib_ref=develop
+          else
+            kind=(--latest)
+            lib_ref=$TAG
+          fi
+          printf '\n## Go library\n\n```sh\ngo get %s@%s\n```\n' "$module" "$lib_ref" >> notes.md
+
+          files=(oak_cli_*.tar.gz oak_cli_*.zip)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            # Stable notes may have been edited by hand, so only alphas get overwritten.
+            if [[ "$TAG" == alpha-* ]]; then
+              gh release edit "$TAG" --notes-file notes.md
+            fi
+          else
+            gh release create "$TAG" "${files[@]}" \
+              --verify-tag "${kind[@]}" --title "$TAG" --notes-file notes.md
+          fi
